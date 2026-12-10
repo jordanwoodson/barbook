@@ -78,6 +78,7 @@ import com.barbook.app.model.Song
 import com.barbook.app.model.SongSnapshot
 import com.barbook.app.model.SongStatus
 import com.barbook.app.model.VoiceMemo
+import com.barbook.app.ui.components.AiProviderPickerSheet
 import com.barbook.app.ui.components.HairlineDivider
 import com.barbook.app.ui.components.MonoSectionHeading
 import com.barbook.app.ui.components.SmallMonoBadge
@@ -322,7 +323,11 @@ fun AiAssistSheet(
 ) {
     val colors = BarbookTheme.colors
     val config = providerConfigs[activeProvider] ?: ProviderConfig(activeProvider)
-    val needsKey = activeProvider != AiProvider.CUSTOM && !config.hasApiKey
+    val needsKey = activeProvider.requiresApiKey && !config.hasApiKey
+    val quickProviders = remember(activeProvider, providerConfigs) {
+        AiProvider.quickSwitchList(activeProvider, providerConfigs)
+    }
+    var showProviderPicker by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -365,9 +370,14 @@ fun AiAssistSheet(
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                for (provider in AiProvider.entries) {
-                    val configured = providerConfigs[provider]?.hasApiKey == true || provider == AiProvider.CUSTOM
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                for (provider in quickProviders) {
+                    val configured = providerConfigs[provider]?.hasApiKey == true || !provider.requiresApiKey
                     StudioChip(
                         label = provider.label,
                         selected = provider == activeProvider,
@@ -375,6 +385,12 @@ fun AiAssistSheet(
                         onClick = { onSelectProvider(provider) }
                     )
                 }
+                StudioChip(
+                    label = "All ${AiProvider.entries.size}…",
+                    selected = false,
+                    useAccent = true,
+                    onClick = { showProviderPicker = true }
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -420,7 +436,7 @@ fun AiAssistSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Add an OpenAI, Anthropic, or custom endpoint key in Settings to enable line editing. Offline rhymes work everywhere.",
+                            text = "Add a ${activeProvider.label} API key in Settings to enable line editing. Offline rhymes work everywhere.",
                             fontFamily = DmSansFamily,
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp,
@@ -557,6 +573,15 @@ fun AiAssistSheet(
                 }
             }
         }
+    }
+
+    if (showProviderPicker) {
+        AiProviderPickerSheet(
+            activeProvider = activeProvider,
+            providerConfigs = providerConfigs,
+            onSelect = onSelectProvider,
+            onDismiss = { showProviderPicker = false }
+        )
     }
 }
 

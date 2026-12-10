@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -60,10 +63,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.barbook.app.BarbookContainer
 import com.barbook.app.BuildConfig
+import com.barbook.app.ai.AiStudioClient
 import com.barbook.app.model.AiProvider
 import com.barbook.app.model.AppSettings
 import com.barbook.app.model.CustomPronunciation
@@ -73,6 +78,7 @@ import com.barbook.app.model.ProviderConfig
 import com.barbook.app.model.RhymeSensitivity
 import com.barbook.app.model.ThemeMode
 import com.barbook.app.phonetics.PhonemeUtils
+import com.barbook.app.ui.components.AiProviderPickerSheet
 import com.barbook.app.ui.components.HairlineDivider
 import com.barbook.app.ui.components.MonoSectionHeading
 import com.barbook.app.ui.components.SmallMonoBadge
@@ -112,7 +118,13 @@ fun SettingsScreen(
     var showKey by remember { mutableStateOf(false) }
     var fetchingModels by remember { mutableStateOf(false) }
     var fetchedModels by remember(activeProvider) { mutableStateOf<List<String>>(emptyList()) }
+    var modelFilter by remember(activeProvider) { mutableStateOf("") }
+    var showAllModels by remember(activeProvider) { mutableStateOf(false) }
+    var showProviderPicker by remember { mutableStateOf(false) }
     var providerStatus by remember(activeProvider) { mutableStateOf<String?>(null) }
+    val quickProviders = remember(activeProvider, providerConfigs) {
+        AiProvider.quickSwitchList(activeProvider, providerConfigs)
+    }
 
     var newCliche by remember { mutableStateOf("") }
     var newSlangWord by remember { mutableStateOf("") }
@@ -180,7 +192,7 @@ fun SettingsScreen(
                         ) {
                             MonoSectionHeading(text = "External AI (BYOK)")
                             SmallMonoBadge(
-                                text = if (currentConfig.hasApiKey) "key encrypted" else if (activeProvider == AiProvider.CUSTOM) "optional key" else "no key saved",
+                                text = if (currentConfig.hasApiKey) "key encrypted" else if (!activeProvider.requiresApiKey) "optional key" else "no key saved",
                                 bgColor = if (currentConfig.hasApiKey) colors.positiveWash else colors.surfaceRaised,
                                 textColor = if (currentConfig.hasApiKey) colors.positive else colors.inkDim
                             )
@@ -192,8 +204,80 @@ fun SettingsScreen(
                             lineHeight = 17.sp,
                             color = colors.inkMuted
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            for (provider in AiProvider.entries) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceRaised)
+                                .border(1.dp, colors.borderStrong, RoundedCornerShape(8.dp))
+                                .clickable { showProviderPicker = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (currentConfig.hasApiKey) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.positive)
+                                        )
+                                    }
+                                    Text(
+                                        text = activeProvider.label,
+                                        fontFamily = DmSansFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    SmallMonoBadge(text = activeProvider.tier.label)
+                                }
+                                Text(
+                                    text = activeProvider.tagline,
+                                    fontFamily = DmSansFamily,
+                                    fontSize = 12.sp,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "All ${AiProvider.entries.size}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.accent
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.UnfoldMore,
+                                    contentDescription = "Browse all AI provider presets",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            for (provider in quickProviders) {
                                 StudioChip(
                                     label = provider.label,
                                     selected = provider == activeProvider,
@@ -201,6 +285,12 @@ fun SettingsScreen(
                                     onClick = { settingsRepo.update { it.copy(activeProvider = provider) } }
                                 )
                             }
+                            StudioChip(
+                                label = "More…",
+                                selected = false,
+                                useAccent = true,
+                                onClick = { showProviderPicker = true }
+                            )
                         }
 
                         OutlinedTextField(
@@ -212,6 +302,32 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (activeProvider.urlTemplateNote != null || baseUrl.trim() != activeProvider.defaultBaseUrl) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = activeProvider.urlTemplateNote.orEmpty(),
+                                    fontFamily = DmSansFamily,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.5.sp,
+                                    color = colors.inkDim,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (baseUrl.trim() != activeProvider.defaultBaseUrl) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Reset URL",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 10.5.sp,
+                                        color = colors.accent,
+                                        modifier = Modifier.clickable { baseUrl = activeProvider.defaultBaseUrl }
+                                    )
+                                }
+                            }
+                        }
 
                         OutlinedTextField(
                             value = apiKeyInput,
@@ -246,17 +362,58 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        val chips = (fetchedModels + activeProvider.suggestedModels).distinct().take(10)
+                        val allCandidates = remember(fetchedModels, activeProvider) {
+                            (fetchedModels + activeProvider.suggestedModels).distinct()
+                        }
+                        if (fetchedModels.size > 8) {
+                            OutlinedTextField(
+                                value = modelFilter,
+                                onValueChange = {
+                                    modelFilter = it
+                                    showAllModels = false
+                                },
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        text = "Filter ${allCandidates.size} models…",
+                                        color = colors.inkDim,
+                                        fontSize = 12.5.sp
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (modelFilter.isNotEmpty()) {
+                                        IconButton(onClick = { modelFilter = "" }) {
+                                            Icon(Icons.Outlined.Close, "Clear model filter", tint = colors.inkMuted, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                },
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        val matchingCandidates = remember(allCandidates, modelFilter) {
+                            val q = modelFilter.trim().lowercase()
+                            if (q.isEmpty()) allCandidates else allCandidates.filter { it.lowercase().contains(q) }
+                        }
+                        val visibleChips = if (showAllModels) matchingCandidates else matchingCandidates.take(12)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            for (candidate in chips) {
+                            for (candidate in visibleChips) {
                                 StudioChip(
                                     label = candidate,
                                     selected = model.trim() == candidate,
                                     useAccent = true,
                                     onClick = { model = candidate }
+                                )
+                            }
+                            if (matchingCandidates.size > 12) {
+                                StudioChip(
+                                    label = if (showAllModels) "Show fewer" else "+${matchingCandidates.size - 12} more",
+                                    selected = false,
+                                    onClick = { showAllModels = !showAllModels }
                                 )
                             }
                         }
@@ -355,6 +512,14 @@ fun SettingsScreen(
                                 inactiveTrackColor = colors.borderStrong
                             )
                         )
+                        if (!AiStudioClient.supportsTemperature(activeProvider, model)) {
+                            Text(
+                                text = "Omitted automatically for ${model.trim()} reasoning requests.",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.5.sp,
+                                color = colors.inkDim
+                            )
+                        }
                         ToggleSettingRow(
                             title = "Send full song context",
                             subtitle = "Off sends only the active stanza to save tokens and keep replies focused.",
@@ -648,6 +813,17 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        if (showProviderPicker) {
+            AiProviderPickerSheet(
+                activeProvider = activeProvider,
+                providerConfigs = providerConfigs,
+                onSelect = { provider ->
+                    settingsRepo.update { it.copy(activeProvider = provider) }
+                },
+                onDismiss = { showProviderPicker = false }
+            )
         }
     }
 }

@@ -3,12 +3,18 @@ package com.barbook.app
 import com.barbook.app.ai.AiStudioClient
 import com.barbook.app.data.PortabilityCodec
 import com.barbook.app.data.SongRepository
+import com.barbook.app.model.AiProvider
+import com.barbook.app.model.AiProviderTier
+import com.barbook.app.model.AiWireProtocol
 import com.barbook.app.model.AltBar
+import com.barbook.app.model.ProviderConfig
 import com.barbook.app.model.Song
 import com.barbook.app.model.SongStatus
 import com.barbook.app.phonetics.CmuDictionary
 import com.barbook.app.phonetics.PhoneticEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -96,5 +102,77 @@ class PortabilityAndAiAuditTest {
         assertTrue(diff.any { it.prefix == '-' && it.text == "old b" })
         assertTrue(diff.any { it.prefix == '+' && it.text == "new b" })
         assertTrue(diff.any { it.prefix == ' ' && it.text == "line a" })
+    }
+
+    @Test
+    fun aiProviderPresetsAreCompleteWellFormedAndBackwardCompatible() {
+        val entries = AiProvider.entries
+        assertEquals(60, entries.size)
+        // Existing serialized enum keys from v1.0.x remain intact.
+        assertEquals(AiProvider.OPENAI, AiProvider.valueOf("OPENAI"))
+        assertEquals(AiProvider.ANTHROPIC, AiProvider.valueOf("ANTHROPIC"))
+        assertEquals(AiProvider.CUSTOM, AiProvider.valueOf("CUSTOM"))
+        // Every tier has presets.
+        for (tier in AiProviderTier.entries) {
+            assertTrue("Expected presets for $tier", entries.any { it.tier == tier })
+        }
+        // Labels are unique and every preset has valid scheme, URL, and default model.
+        assertEquals(entries.size, entries.map { it.label }.distinct().size)
+        for (p in entries) {
+            assertTrue("${p.name} missing http(s) URL", p.defaultBaseUrl.startsWith("https://") || p.defaultBaseUrl.startsWith("http://"))
+            assertFalse("${p.name} URL has trailing slash", p.defaultBaseUrl.endsWith("/"))
+            assertTrue("${p.name} missing tagline", p.tagline.isNotBlank())
+            assertTrue("${p.name} default model missing from suggestions", p.defaultModel in p.suggestedModels)
+            assertTrue("${p.name} duplicate suggested models", p.suggestedModels.size == p.suggestedModels.distinct().size)
+        }
+        assertEquals(AiWireProtocol.ANTHROPIC, AiProvider.ANTHROPIC.protocol)
+        assertEquals(AiWireProtocol.AZURE_OPENAI, AiProvider.AZURE_OPENAI.protocol)
+        assertFalse(AiProvider.OLLAMA.requiresApiKey)
+        assertFalse(AiProvider.CUSTOM.requiresApiKey)
+        assertTrue(AiProvider.GEMINI.requiresApiKey)
+    }
+
+    @Test
+    fun aiProviderSearchAndQuickSwitchWorkAsExpected() {
+        assertTrue(AiProvider.OPENROUTER.matchesQuery("claude"))
+        assertTrue(AiProvider.QWEN.matchesQuery("dashscope"))
+        assertTrue(AiProvider.GROQ.matchesQuery("lpu"))
+        assertFalse(AiProvider.OPENAI.matchesQuery("cerebras"))
+
+        val configs = mapOf(
+            AiProvider.GROQ to ProviderConfig(AiProvider.GROQ, hasApiKey = true),
+            AiProvider.VENICE to ProviderConfig(AiProvider.VENICE, hasApiKey = true)
+        )
+        val quick = AiProvider.quickSwitchList(AiProvider.MISTRAL, configs)
+        assertEquals(AiProvider.MISTRAL, quick[0])
+        assertTrue(quick.indexOf(AiProvider.VENICE) in 1..2)
+        assertTrue(quick.indexOf(AiProvider.GROQ) in 1..2)
+        assertEquals(quick.size, quick.distinct().size)
+    }
+
+    @Test
+    fun aiClientParsesModelCatalogFormatsAndGuardsReasoningTemperature() {
+        val client = AiStudioClient(PhoneticEngine(CmuDictionary.fromMap(emptyMap())))
+        val geminiIds = client.parseModelIds(
+            AiProvider.GEMINI,
+            """{"data":[{"id":"models/gemini-4-neon"},{"id":"models/text-embedding-004"},{"id":"models/gemini-3.8-flash"}]}"""
+        )
+        assertEquals(listOf("gemini-4-neon", "gemini-3.8-flash"), geminiIds)
+
+        val githubArrayIds = client.parseModelIds(
+            AiProvider.GITHUB_MODELS,
+            """[{"id":"openai/gpt-4o"},{"id":"meta/meta-llama-3.1-70b-instruct"}]"""
+        )
+        assertEquals(listOf("meta/meta-llama-3.1-70b-instruct", "openai/gpt-4o"), githubArrayIds)
+
+        assertFalse(AiStudioClient.supportsTemperature(AiProvider.OPENAI, "gpt-6.2-sol"))
+        assertFalse(AiStudioClient.supportsTemperature(AiProvider.OPENAI, "o3-mini"))
+        assertTrue(AiStudioClient.supportsTemperature(AiProvider.OPENAI, "gpt-4o"))
+        assertTrue(AiStudioClient.supportsTemperature(AiProvider.OPENAI, "gpt-5.2-chat-latest"))
+        assertTrue(AiStudioClient.supportsTemperature(AiProvider.OPENROUTER, "openai/gpt-6.2-sol"))
+        assertEquals("{resource}", AiStudioClient.findBaseUrlPlaceholder(AiProvider.AZURE_OPENAI.defaultBaseUrl))
+        assertEquals("{account_id}", AiStudioClient.findBaseUrlPlaceholder(AiProvider.CLOUDFLARE.defaultBaseUrl))
+        assertEquals("{product_id}", AiStudioClient.findBaseUrlPlaceholder(AiProvider.INFOMANIAK.defaultBaseUrl))
+        assertNull(AiStudioClient.findBaseUrlPlaceholder(AiProvider.OPENAI.defaultBaseUrl))
     }
 }

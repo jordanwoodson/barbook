@@ -6,6 +6,7 @@ import com.barbook.app.model.AiOption
 import com.barbook.app.model.AiProvider
 import com.barbook.app.model.AiRequest
 import com.barbook.app.model.AiResponse
+import com.barbook.app.model.AiWireProtocol
 import com.barbook.app.model.ProviderConfig
 import com.barbook.app.phonetics.PhoneticEngine
 import kotlinx.coroutines.Dispatchers
@@ -46,18 +47,24 @@ class AiStudioClient(
         temperature: Float,
         request: AiRequest
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
-        if (config.provider != AiProvider.CUSTOM && apiKey.isBlank()) {
+        if (config.provider.requiresApiKey && apiKey.isBlank()) {
             return@withContext Result.failure(
                 IllegalStateException("Add a ${config.provider.label} API key in Settings first.")
+            )
+        }
+        findBaseUrlPlaceholder(config.baseUrl)?.let { token ->
+            return@withContext Result.failure(
+                IllegalStateException("Replace $token in the ${config.provider.label} base URL in Settings first.")
             )
         }
         val systemPrompt = buildSystemPrompt(request)
         val userPrompt = buildUserPrompt(request)
 
         runCatching {
-            val rawText = when (config.provider) {
-                AiProvider.ANTHROPIC -> callAnthropic(config, apiKey, temperature, systemPrompt, userPrompt)
-                AiProvider.OPENAI, AiProvider.CUSTOM -> callOpenAiCompatible(config, apiKey, temperature, systemPrompt, userPrompt)
+            val rawText = when (config.provider.protocol) {
+                AiWireProtocol.ANTHROPIC -> callAnthropic(config, apiKey, temperature, systemPrompt, userPrompt)
+                AiWireProtocol.OPENAI_COMPATIBLE,
+                AiWireProtocol.AZURE_OPENAI -> callOpenAiCompatible(config, apiKey, temperature, systemPrompt, userPrompt)
             }
             if (request.action.isCritique) {
                 AiResponse(
@@ -85,39 +92,75 @@ class AiStudioClient(
 
     suspend fun fetchModels(config: ProviderConfig, apiKey: String): Result<List<String>> =
         withContext(Dispatchers.IO) {
-            if (config.provider != AiProvider.CUSTOM && apiKey.isBlank()) {
+            if (config.provider.requiresApiKey && apiKey.isBlank()) {
                 return@withContext Result.failure(
                     IllegalStateException("Enter an API key before fetching models.")
                 )
             }
+            findBaseUrlPlaceholder(config.baseUrl)?.let { token ->
+                return@withContext Result.failure(
+                    IllegalStateException("Replace $token in the ${config.provider.label} base URL before fetching models.")
+                )
+            }
             runCatching {
                 val base = config.baseUrl.trimEnd('/')
-                val reqBuilder = Request.Builder().url("$base/models").get()
-                when (config.provider) {
-                    AiProvider.ANTHROPIC -> {
-                        reqBuilder.header("x-api-key", apiKey.trim())
-                        reqBuilder.header("anthropic-version", ANTHROPIC_VERSION)
-                    }
-                    AiProvider.OPENAI, AiProvider.CUSTOM -> {
-                        if (apiKey.isNotBlank()) {
-                            reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
-                        }
-                    }
-                }
+                val modelsUrl = if (config.provider == AiProvider.VENICE) "$base/models?type=text" else "$base/models"
+                val reqBuilder = Request.Builder().url(modelsUrl).get()
+                applyAuthHeaders(reqBuilder, config.provider, apiKey)
                 httpClient.newCall(reqBuilder.build()).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
                         throw IOException(friendlyHttpError(config.provider, response.code, body))
                     }
-                    val root = json.parseToJsonElement(body).jsonObject
-                    val data = root["data"]?.jsonArray ?: JsonArray(emptyList())
-                    val ids = data.mapNotNull { el ->
-                        (el as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
-                    }
-                    filterModels(config.provider, ids).ifEmpty { ids.sorted() }
+                    parseModelIds(config.provider, body)
                 }
             }
         }
+
+    fun parseModelIds(provider: AiProvider, body: String): List<String> {
+        val parsed = json.parseToJsonElement(body)
+        val array = when (parsed) {
+            is JsonArray -> parsed
+            is JsonObject -> parsed["data"] as? JsonArray ?: parsed["models"] as? JsonArray ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+        val ids = array.mapNotNull { el ->
+            val raw = when (el) {
+                is JsonObject -> el["id"]?.jsonPrimitive?.contentOrNull
+                    ?: el["name"]?.jsonPrimitive?.contentOrNull
+                is JsonPrimitive -> el.contentOrNull
+                else -> null
+            }?.trim().orEmpty()
+            if (raw.isEmpty()) null
+            else if (provider == AiProvider.GEMINI) raw.removePrefix("models/")
+            else raw
+        }.distinct()
+        return filterModels(provider, ids).ifEmpty { ids.sorted().take(80) }
+    }
+
+    private fun applyAuthHeaders(reqBuilder: Request.Builder, provider: AiProvider, apiKey: String) {
+        val cleanKey = apiKey.trim()
+        when (provider.protocol) {
+            AiWireProtocol.ANTHROPIC -> {
+                reqBuilder.header("x-api-key", cleanKey)
+                reqBuilder.header("anthropic-version", ANTHROPIC_VERSION)
+            }
+            AiWireProtocol.AZURE_OPENAI -> {
+                if (cleanKey.isNotEmpty()) {
+                    reqBuilder.header("api-key", cleanKey)
+                }
+            }
+            AiWireProtocol.OPENAI_COMPATIBLE -> {
+                if (cleanKey.isNotEmpty()) {
+                    reqBuilder.header("Authorization", "Bearer $cleanKey")
+                }
+            }
+        }
+        if (provider == AiProvider.OPENROUTER) {
+            reqBuilder.header("HTTP-Referer", "https://github.com/jordanwoodson/barbook")
+            reqBuilder.header("X-Title", "Barbook")
+        }
+    }
 
     private fun callOpenAiCompatible(
         config: ProviderConfig,
@@ -129,7 +172,9 @@ class AiStudioClient(
         val base = config.baseUrl.trimEnd('/')
         val payload = buildJsonObject {
             put("model", config.model)
-            put("temperature", temperature.coerceIn(0f, 1.5f).toDouble())
+            if (supportsTemperature(config.provider, config.model)) {
+                put("temperature", temperature.coerceIn(0f, 1.5f).toDouble())
+            }
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "system")
@@ -146,9 +191,7 @@ class AiStudioClient(
             .url("$base/chat/completions")
             .post(payload.toRequestBody(jsonMedia))
             .header("Content-Type", "application/json")
-        if (apiKey.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
-        }
+        applyAuthHeaders(reqBuilder, config.provider, apiKey)
 
         httpClient.newCall(reqBuilder.build()).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -325,16 +368,35 @@ class AiStudioClient(
     }
 
     private fun filterModels(provider: AiProvider, ids: List<String>): List<String> = when (provider) {
-        AiProvider.OPENAI -> ids
+        AiProvider.OPENAI, AiProvider.AZURE_OPENAI -> ids
             .filter { id ->
-                (id.startsWith("gpt-") || id.startsWith("o1") || id.startsWith("o3") || id.startsWith("o4")) &&
-                    !id.contains("realtime") && !id.contains("audio") && !id.contains("transcribe") &&
-                    !id.contains("tts") && !id.contains("image") && !id.contains("embedding")
+                val lower = id.lowercase()
+                (lower.startsWith("gpt-") || lower.startsWith("chatgpt-") ||
+                    lower.startsWith("o1") || lower.startsWith("o3") || lower.startsWith("o4")) &&
+                    NON_CHAT_TOKENS.none { it in lower }
             }
             .sortedDescending()
-            .take(24)
-        AiProvider.ANTHROPIC -> ids.filter { it.startsWith("claude-") }.sortedDescending().take(24)
-        AiProvider.CUSTOM -> ids.sorted().take(40)
+            .take(80)
+        AiProvider.ANTHROPIC -> ids
+            .filter { it.lowercase().startsWith("claude-") }
+            .sortedDescending()
+            .take(80)
+        AiProvider.GEMINI -> ids
+            .filter { id ->
+                val lower = id.lowercase()
+                (lower.startsWith("gemini-") || lower.startsWith("gemma-")) &&
+                    NON_CHAT_TOKENS.none { it in lower } &&
+                    !lower.contains("aqa")
+            }
+            .sortedDescending()
+            .take(80)
+        else -> ids
+            .filter { id ->
+                val lower = id.lowercase()
+                NON_CHAT_TOKENS.none { it in lower }
+            }
+            .sorted()
+            .take(80)
     }
 
     private fun friendlyHttpError(provider: AiProvider, code: Int, body: String): String {
@@ -355,5 +417,22 @@ class AiStudioClient(
 
     companion object {
         private const val ANTHROPIC_VERSION = "2023-06-01"
+        private val PLACEHOLDER_REGEX = Regex("\\{[a-zA-Z0-9_-]+\\}")
+        private val NON_CHAT_TOKENS = listOf(
+            "realtime", "audio", "transcribe", "tts", "image", "imagen",
+            "embedding", "embed-", "moderation", "whisper", "dall-e",
+            "sora", "veo", "flux", "stable-diffusion", "rerank", "-asr"
+        )
+
+        fun findBaseUrlPlaceholder(baseUrl: String): String? =
+            PLACEHOLDER_REGEX.find(baseUrl)?.value
+
+        fun supportsTemperature(provider: AiProvider, model: String): Boolean {
+            if (provider != AiProvider.OPENAI && provider != AiProvider.AZURE_OPENAI) return true
+            val slug = model.trim().lowercase().substringAfterLast('/')
+            if (slug.contains("chat-latest") || slug == "gpt-5-chat") return true
+            return !(slug.startsWith("o1") || slug.startsWith("o3") || slug.startsWith("o4") ||
+                slug.startsWith("gpt-5") || slug.startsWith("gpt-6"))
+        }
     }
 }
