@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folio sheet frame -->
+    <path
+        android:fillColor="#1B1A18"
+        android:strokeColor="#3A3731"
+        android:strokeWidth="1.5"
+        android:pathData="M31,26h46c2.2,0 4,1.8 4,4v48c0,2.2 -1.8,4 -4,4H31c-2.2,0 -4,-1.8 -4,-4V30c0,-2.2 1.8,-4 4,-4z" />
+    <!-- Gutter hairline -->
+    <path
+        android:strokeColor="#34322D"
+        android:strokeWidth="1.1"
+        android:pathData="M69,31v46" />
+    <!-- Bar 1 + vermilion rhyme pill -->
+    <path
+        android:fillColor="#E05A3A"
+        android:pathData="M53,39h12c1.1,0 2,0.9 2,2v2c0,1.1 -0.9,2 -2,2H53c-1.1,0 -2,-0.9 -2,-2v-2c0,-1.1 0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#F1EDE4"
+        android:pathData="M34,40.8h14.5v2.4H34z" />
+    <path
+        android:fillColor="#F49C88"
+        android:pathData="M72.5,40.8h4.2v2.4h-4.2z" />
+    <!-- Bar 2 + vermilion echo -->
+    <path
+        android:fillColor="#E05A3A"
+        android:pathData="M50,51h15c1.1,0 2,0.9 2,2v2c0,1.1 -0.9,2 -2,2H50c-1.1,0 -2,-0.9 -2,-2v-2c0,-1.1 0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#F1EDE4"
+        android:pathData="M34,52.8h11.5v2.4H34z" />
+    <path
+        android:fillColor="#F49C88"
+        android:pathData="M72.5,52.8h4.2v2.4h-4.2z" />
+    <!-- Bar 3 + ochre internal & end rhyme pills -->
+    <path
+        android:fillColor="#F6CC70"
+        android:pathData="M34,63h11c1.1,0 2,0.9 2,2v2c0,1.1 -0.9,2 -2,2H34c-1.1,0 -2,-0.9 -2,-2v-2c0,-1.1 0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#F6CC70"
+        android:pathData="M55,63h10c1.1,0 2,0.9 2,2v2c0,1.1 -0.9,2 -2,2H55c-1.1,0 -2,-0.9 -2,-2v-2c0,-1.1 0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#A59F93"
+        android:pathData="M49.2,64.8h3.6v2.4h-3.6z" />
+    <path
+        android:fillColor="#F6CC70"
+        android:pathData="M72.5,64.8h4.2v2.4h-4.2z" />
+</vector>

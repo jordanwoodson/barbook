@@ -1,0 +1,28 @@
+{
+  "apps": [
+    {
+      "id": "com.barbook.app",
+      "url": "https://github.com/jordanwoodson/barbook",
+      "author": "jordanwoodson",
+      "name": "Barbook",
+      "installedVersion": null,
+      "latestVersion": "v1.0.0",
+      "apkUrls": "[]",
+      "otherAssetUrls": "[]",
+      "preferredApkIndex": 0,
+      "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":false,\"sortMethodChoice\":\"date\",\"useLatestAssetDateAsReleaseDate\":false,\"releaseTitleAsVersion\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"\",\"matchGroupToUse\":\"\",\"versionDetection\":true,\"releaseDateAsVersion\":false,\"useVersionCodeAsOSVersion\":false,\"apkFilterRegEx\":\"barbook-.*\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":false,\"appName\":\"Barbook\",\"appAuthor\":\"jordanwoodson\",\"shizukuPretendToBeGooglePlay\":false,\"allowInsecure\":false,\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"Local-first Android lyric-writing studio with live phonetic rhyme highlighting and BYOK OpenAI/Anthropic editing.\",\"refreshBeforeDownload\":true,\"includeZips\":false,\"zippedApkFilterRegEx\":\"\"}",
+      "lastUpdateCheck": null,
+      "pinned": false,
+      "disabled": false,
+      "categories": [
+        "Music"
+      ],
+      "releaseDate": null,
+      "changeLog": null,
+      "releaseUrl": null,
+      "overrideSource": "GitHub",
+      "allowIdChange": false
+    }
+  ],
+  "settings": null
+}
