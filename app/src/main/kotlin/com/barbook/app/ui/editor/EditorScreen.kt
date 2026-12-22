@@ -1,5 +1,6 @@
 package com.barbook.app.ui.editor
 
+import android.annotation.SuppressLint
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -113,6 +114,8 @@ private enum class ActiveStudioSheet {
     METADATA
 }
 
+// The screen pads for the system bars itself, so it ignores the Scaffold's padding on purpose.
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 fun EditorScreen(
     songId: String,
