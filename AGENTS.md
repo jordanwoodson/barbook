@@ -20,9 +20,12 @@ follows `DESIGN.md`.
 - Unlike the other repos here, a push to `main` publishes nothing. A pushed `v*` tag does
   (`.github/workflows/release.yml`), and Obtainium picks it up. Raise `versionCode` and `versionName`
   in `app/build.gradle.kts` by hand first.
-- The workflow signs with the `BARBOOK_*` repository secrets. Without them it publishes a debug build
-  signed with a key made new for that run, which Android refuses to install over the previous one.
-  v1.0.2 and v1.1.0 were both published that way.
+- Never change the release signing key: Android only installs updates signed with the same certificate.
+  The key is in `~/.local/share/barbook` and in the `BARBOOK_*` repository secrets. The workflow
+  checks the certificate's SHA-256 before publishing.
+- v1.0.2 and v1.1.0 were debug builds signed with throwaway keys. v1.1.1 is the first release with
+  the permanent key, and the first built with R8, so test a release build, not only a debug one.
+- To build a signed release here: `(set -a; . ~/.local/share/barbook/signing.env; scripts/verify)`.
 
 ## Code
 

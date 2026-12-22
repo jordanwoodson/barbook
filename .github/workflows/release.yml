@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+env:
+  # The release certificate's SHA-256 digest (apksigner verify --print-certs). Never change it:
+  # Android refuses updates signed with any other key.
+  CERT_SHA256: 9e9bf6ee1f7d9ce613ae7154b8b49a94306f81de367194bf4a651ebe15c3fd7d
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,24 +46,26 @@ jobs:
           BARBOOK_KEY_ALIAS: ${{ secrets.BARBOOK_KEY_ALIAS }}
           BARBOOK_KEY_PASSWORD: ${{ secrets.BARBOOK_KEY_PASSWORD }}
         run: |
-          if [ -n "$BARBOOK_KEYSTORE_BASE64" ]; then
-            echo "$BARBOOK_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
-            export BARBOOK_KEYSTORE_PATH="${RUNNER_TEMP}/release.jks"
-            ./gradlew assembleRelease
-          else
-            ./gradlew assembleDebug
-          fi
+          # Never fall back to a debug build: its key is new on every run, so it can't be updated.
+          [ -n "$BARBOOK_KEYSTORE_BASE64" ] || { echo "::error::The BARBOOK_* signing secrets are not set"; exit 1; }
+          trap 'rm -f "${RUNNER_TEMP}/release.jks"' EXIT
+          (umask 077 && printf '%s' "$BARBOOK_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks")
+          export BARBOOK_KEYSTORE_PATH="${RUNNER_TEMP}/release.jks"
+          ./gradlew assembleRelease
+
+      - name: Check the signature
+        run: |
+          apksigner=$(find "${ANDROID_HOME}/build-tools" -mindepth 2 -maxdepth 2 -name apksigner | sort -V | tail -n 1)
+          certs=$("$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)
+          grep -qi "SHA-256 digest: $CERT_SHA256" <<< "$certs" \
+            || { echo "::error::The APK is not signed with the Barbook release key"; exit 1; }
 
       - name: Stage APK artifact
         id: stage
         run: |
           TAG="${GITHUB_REF_NAME:-v1.0.0}"
           mkdir -p dist
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk "dist/barbook-${TAG}.apk"
-          else
-            cp app/build/outputs/apk/debug/app-debug.apk "dist/barbook-${TAG}.apk"
-          fi
+          cp app/build/outputs/apk/release/app-release.apk "dist/barbook-${TAG}.apk"
           sha256sum "dist/barbook-${TAG}.apk" > "dist/barbook-${TAG}.apk.sha256"
           echo "apk=dist/barbook-${TAG}.apk" >> "$GITHUB_OUTPUT"
           echo "sha=dist/barbook-${TAG}.apk.sha256" >> "$GITHUB_OUTPUT"

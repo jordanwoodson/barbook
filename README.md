@@ -25,11 +25,13 @@ Import [`obtainium.json`](obtainium.json) from the repository root inside Obtain
 https://github.com/jordanwoodson/barbook
 ```
 
+**Updating from v1.1.0 or older:** those releases were signed with temporary keys, so Android can't update them in place. Export the vault in Studio settings, uninstall Barbook, install v1.1.1 or newer, then import the vault. The vault holds songs, folders, alt bars, snapshots and custom pronunciations. It does not hold voice takes, beat files, settings or API keys, and uninstalling deletes those: Barbook has no export for voice takes, so copy any you want to keep first.
+
 Tagged releases (`v*`) are built automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) and attach `barbook-vX.Y.Z.apk` plus its SHA-256 checksum.
 
 ### Release signing in GitHub Actions
 
-Add these optional repository secrets to sign tagged APKs with your release keystore (otherwise the workflow builds an installable debug-signed fallback APK):
+The workflow signs tagged APKs with the release keystore in these repository secrets. It stops without them, and when the APK's certificate is not the one named in `CERT_SHA256`:
 
 - `BARBOOK_KEYSTORE_BASE64`
 - `BARBOOK_KEYSTORE_PASSWORD`
